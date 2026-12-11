@@ -86,6 +86,7 @@ fn answers_hello_and_draws_a_first_frame() {
             // Background work asking for frames may come first.
             (_, FromModule::Repaint { .. }) => {}
             (_, FromModule::Hello { .. }) => panic!("a second hello"),
+            (_, FromModule::Dialog(_)) => panic!("Relay asks for no file panel"),
         }
     };
     eprintln!(
