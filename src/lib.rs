@@ -12,11 +12,13 @@ mod gui;
 mod history;
 mod identity;
 pub mod menu;
+/// The Patina suite's module protocol, the same file in Patina and in every module.
+pub mod module;
 mod nettop;
 mod sampler;
 mod sys;
 mod table;
 mod whois;
 
-pub use gui::{App, Link, run};
+pub use gui::{App, Link, run, serve_module};
 pub use menu::{Menu, MenuItem};

@@ -1917,6 +1917,50 @@ fn count(n: u64) -> String {
     out
 }
 
+/// Relay as a module of the Patina window: this process measures and draws, Patina shows what
+/// it drew. Returns when Patina says Quit or goes away.
+pub fn serve_module() -> std::io::Result<()> {
+    crate::module::serve("Relay", VERSION, App::embedded)
+}
+
+impl crate::module::Module for App {
+    fn logic(&mut self, ctx: &egui::Context, active: bool) {
+        App::logic(self, ctx, active);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui) {
+        App::ui(self, ui);
+    }
+
+    fn menus(&self) -> Vec<Menu> {
+        App::menus(self)
+    }
+
+    fn menu_action(&mut self, ctx: &egui::Context, id: &str) {
+        App::menu_action(self, ctx, id);
+    }
+
+    fn take_links(&mut self) -> Vec<crate::module::Link> {
+        App::take_links(self).into_iter().map(wire_link).collect()
+    }
+
+    fn open(&mut self, request: crate::module::Request) {
+        use crate::module::Request;
+        match request {
+            Request::Pid(pid) => self.show_pid(pid),
+            Request::Search(text) => self.show_search(&text),
+            // Relay knows processes and addresses, not folders.
+            Request::Folder(_) => {}
+        }
+    }
+}
+
+fn wire_link(link: Link) -> crate::module::Link {
+    match link {
+        Link::Process(pid) => crate::module::Link::Process(pid),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2135,6 +2179,32 @@ mod tests {
         app.menu_action(&ctx, "connection.redline");
         assert_eq!(app.take_links(), [Link::Process(10)]);
         assert!(app.take_links().is_empty());
+    }
+
+    #[test]
+    fn as_a_module_inspect_in_redline_goes_out_as_a_process_link() {
+        use crate::module::{Link as Wire, Module};
+        let (mut app, _tx, ctx) = fed();
+        app.selected = Some(Sel::Conn(app.tracker.conns[0].key));
+        app.embedded = true;
+        app.menu_action(&ctx, "connection.redline");
+        assert_eq!(Module::take_links(&mut app), [Wire::Process(10)]);
+        assert!(Module::take_links(&mut app).is_empty());
+    }
+
+    #[test]
+    fn a_module_request_shows_a_pid_or_a_search_and_ignores_a_folder() {
+        use crate::module::{Module, Request};
+        let (mut app, _tx, ctx) = fed();
+        app.menu_action(&ctx, "view.show_all");
+        app.open(Request::Pid(20));
+        app.logic(&ctx, true);
+        // sshd and its one connection.
+        assert_eq!((app.pid, app.rows.len()), (Some(20), 2));
+        app.open(Request::Search("198.51.100.7".to_string()));
+        assert_eq!(app.query, "198.51.100.7");
+        app.open(Request::Folder(PathBuf::from("/tmp")));
+        assert_eq!((app.pid, app.query.as_str()), (Some(20), "198.51.100.7"));
     }
 
     #[test]
