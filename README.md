@@ -47,7 +47,7 @@ or 5 seconds. No root needed. Pause freezes the table so you can read it.
 
 | Column | Meaning |
 | --- | --- |
-| Process | Name and pid, with the executable's path on hover |
+| Process | Name and pid, with the full name and the executable's path on hover |
 | Protocol | TCP, UDP or QUIC, and 4 or 6 for the IP version |
 | Local | Address and port on this Mac |
 | Remote | Host name, or the address until the name is known (and on hover), then the port and what that port is usually for: `:443 https` |
@@ -58,6 +58,11 @@ or 5 seconds. No root needed. Pause freezes the table so you can read it.
 | Age | How long Relay has seen it; `3 min+` when it was already open when Relay started watching |
 
 Click a column to sort by it. To start with, the busiest is on top: by rate, then by total bytes.
+
+The columns fit the window: names and addresses that do not fit end in … and show in full on hover.
+When the window is too narrow for every column, Interface goes first, then Protocol, then Local (in By
+remote host: Network); the inspector still shows them. Drag the edge of a column to widen it; the widths
+are fitted again when the window or the inspector changes size.
 
 **Group by process** (on to start with): each process is a row with its connections under it, their
 number and the sum of their rates and totals. Fold it with the arrow or a double-click and the one row
@@ -141,6 +146,15 @@ Of a process Relay reads the name and the path of the executable, never its argu
 [Patina](https://github.com/7ucardie/Patina). There, Inspect in Redline opens the process in the Redline
 section, and Relay stops measuring while its section is off screen.
 
+**As a Patina module**: `relay --patina-module` runs Relay without a window of its own, for Patina to
+show inside its window. Patina sends it the mouse, the keyboard and its theme over stdin; Relay answers
+with what it drew, its menus (View, Connection) and its links over stdout (the protocol is src/module.rs,
+the same file in Patina and every module). nettop, the name lookups and whois run in that process, and it
+stops measuring while its section is off screen. A jump from another app shows a pid's connections or a
+search; Inspect in Redline goes to Patina, which opens Redline on the process. It quits when Patina tells
+it to or goes away. Patina runs a build of your own when its settings name it:
+`module = /path/to/Relay.app`.
+
 ## Build and run
 
 ```sh
@@ -158,7 +172,7 @@ cargo test --locked
 ```
 
 The tests run `nettop` and look for a connection they open themselves, so they only run on macOS. They
-never run `whois` or ask a DNS server. Successful CI runs also store an ad-hoc signed Apple Silicon app
+never run `whois` or ask a DNS server. tests/module.rs starts `relay --patina-module` as Patina does. Successful CI runs also store an ad-hoc signed Apple Silicon app
 under the workflow run's Artifacts. That build is not notarized.
 
 ## Package and sign
@@ -168,16 +182,17 @@ under the workflow run's Artifacts. That build is not notarized.
 
 ```sh
 cargo build --release
-sh packaging/macos-app.sh target/release/relay 0.1.0 out
-SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" sh packaging/macos-app.sh target/release/relay 0.1.0 out
+sh packaging/macos-app.sh target/release/relay 0.2.0 out
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" sh packaging/macos-app.sh target/release/relay 0.2.0 out
 ```
 
 ## Layout
 
 ```
-src/main.rs        the program: `relay::run` with an optional pid or search
-src/lib.rs         the library: `App`, `Link` and `run`, for the Patina suite
+src/main.rs        the program: `relay::run` with an optional pid or search, or a Patina module
+src/lib.rs         the library: `App`, `Link`, `run` and `serve_module`, for the Patina suite
 src/menu.rs        the menus as data, and the macOS menu bar built from them
+src/module.rs      the Patina module protocol, copied verbatim from Patina
 src/nettop.rs      runs nettop and parses it: processes, flows, their totals and rates
 src/sampler.rs     background thread: one nettop run per interval, and whose each pid is
 src/sys.rs         libproc: name and executable path of a pid
@@ -187,7 +202,8 @@ src/dns.rs         reverse DNS with getnameinfo on worker threads, and the cache
 src/whois.rs       runs whois on request and picks the owner out of the answer
 src/identity.rs    what a process is: description, app bundle, code signature
 src/table.rs       filters, search, sorting, grouping by process and by host, the sentence
-src/gui.rs         window: toolbar, the tables, inspector
+src/gui.rs         window: toolbar, the tables fitted to their room, inspector; the module
+tests/module.rs    `relay --patina-module` as Patina runs it
 assets/            icon
 packaging/         macOS .app script
 ```

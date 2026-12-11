@@ -19,8 +19,10 @@ test itself opens on 127.0.0.1), so they only run on macOS. No test runs `whois`
 the only lookup is of loopback, which /etc/hosts answers. Keep parsing and classification in plain
 functions with a fixture test: `nettop::parse`, `parse_block`, `parse_process`, `parse_flow`,
 `parse_endpoint`, `diff`, `addr::classify`, `resolvable`, `port_name`, `whois::extract`,
-`parse_codesign`, `Tracker::update`, `build_rows`, `build_hosts`, `sentence`. Fixtures use documentation
-addresses (192.0.2.x, 198.51.100.x, 2001:db8::), never real ones.
+`parse_codesign`, `Tracker::update`, `build_rows`, `build_hosts`, `sentence`, `fit_columns`. Fixtures use
+documentation addresses (192.0.2.x, 198.51.100.x, 2001:db8::), never real ones. tests/module.rs runs the
+binary as a module: hello, a first frame, an off-screen frame, a jump to a pid, Quit, and quitting when
+stdin closes.
 
 ## Rules
 
@@ -40,4 +42,8 @@ addresses (192.0.2.x, 198.51.100.x, 2001:db8::), never real ones.
   together with [Patina](https://github.com/7ucardie/Patina). src/menu.rs is the suite's menu
   contract, the same file as in Redline. Embedded, a link goes to the host as a `Link`; standalone it
   launches the other app.
+- src/module.rs is the Patina suite's module protocol, copied verbatim from Patina's `main`: never edit
+  it here; change it in Patina and copy it into every module, and `cmp` it against Patina's. `relay
+  --patina-module` serves `App` through it (`serve_module` in src/gui.rs); served, Relay takes its look
+  from Patina and never sets visuals, and `Link::Process` goes out as the module `Link::Process`.
 - Comment only the why. Update README.md when a column, view, filter, action or script changes.
