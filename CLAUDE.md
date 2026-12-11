@@ -19,10 +19,10 @@ test itself opens on 127.0.0.1), so they only run on macOS. No test runs `whois`
 the only lookup is of loopback, which /etc/hosts answers. Keep parsing and classification in plain
 functions with a fixture test: `nettop::parse`, `parse_block`, `parse_process`, `parse_flow`,
 `parse_endpoint`, `diff`, `addr::classify`, `resolvable`, `port_name`, `whois::extract`,
-`parse_codesign`, `Tracker::update`, `build_rows`, `build_hosts`, `sentence`, `fit_columns`. Fixtures use
-documentation addresses (192.0.2.x, 198.51.100.x, 2001:db8::), never real ones. tests/module.rs runs the
-binary as a module: hello, a first frame, an off-screen frame, a jump to a pid, Quit, and quitting when
-stdin closes.
+`parse_codesign`, `Tracker::update`, `build_rows`, `build_hosts`, `sentence`, `fit_columns`,
+`item_actions`. Fixtures use documentation addresses (192.0.2.x, 198.51.100.x, 2001:db8::), never real
+ones. tests/module.rs runs the binary as a module: hello, a first frame, an off-screen frame, a jump to
+a pid, Quit, and quitting when stdin closes.
 
 ## Rules
 
@@ -32,7 +32,7 @@ stdin closes.
   sampler thread, `getnameinfo` on the resolver's workers, `codesign` and `whois` on their own threads.
 - Nothing about an address leaves the Mac unless the user allows it: reverse DNS only while Resolve
   names is on (it asks the configured DNS server, once per address, never for loopback, wildcard,
-  multicast or link-local addresses), `whois` only when its button is clicked.
+  multicast or link-local addresses), `whois` only when the user chooses Who Owns This Address?.
 - Of a process Relay reads the name and the executable path, nothing else: never its arguments or
   environment, which often hold secrets.
 - No screenshot in the repository, and no real address or host name in a fixture: both would show
@@ -42,6 +42,9 @@ stdin closes.
   together with [Patina](https://github.com/7ucardie/Patina). src/menu.rs is the suite's menu
   contract, the same file as in Redline. Embedded, a link goes to the host as a `Link`; standalone it
   launches the other app.
+- The right-click menu of a row and the item menu in the menu bar (Connection) are built from the same
+  list, `item_actions`: same ids, labels, order, separators and disabled items. The inspector's buttons
+  come from it too. Add an action there, never to one of them alone.
 - src/module.rs is the Patina suite's module protocol, copied verbatim from Patina's `main`: never edit
   it here; change it in Patina and copy it into every module, and `cmp` it against Patina's. `relay
   --patina-module` serves `App` through it (`serve_module` in src/gui.rs); served, Relay takes its look

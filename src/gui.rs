@@ -67,6 +67,8 @@ struct Target {
     addr: Option<IpAddr>,
     host: Option<String>,
     port: Option<u16>,
+    /// The public address at the other end, which whois can be asked about.
+    owner: Option<IpAddr>,
 }
 
 impl Target {
@@ -81,6 +83,7 @@ impl Target {
     }
 }
 
+#[derive(Clone)]
 enum Action {
     Select(Sel),
     Toggle(i32),
@@ -93,6 +96,85 @@ enum Action {
 
 /// None while whois runs.
 type WhoisState = Option<Result<Owner, String>>;
+
+const WHOIS_LABEL: &str = "Who Owns This Address?";
+
+/// One thing that can be done to the selected item: its menu id, its label, and what it does;
+/// no action when it does not apply to this item.
+struct ItemAction {
+    id: &'static str,
+    label: &'static str,
+    action: Option<Action>,
+}
+
+/// Everything that can be done to one item, in order, None for a separator. The Connection
+/// menu, the right-click menu of a row and the inspector's buttons are all made from this.
+fn item_actions(
+    t: &Target,
+    can_link: bool,
+    whois: &HashMap<IpAddr, WhoisState>,
+) -> Vec<Option<ItemAction>> {
+    let item = |id, label, action| Some(ItemAction { id, label, action });
+    vec![
+        item(
+            "connection.copy_address",
+            "Copy Address",
+            t.addr.map(|a| Action::Copy(a.to_string())),
+        ),
+        item(
+            "connection.copy_host",
+            "Copy Host Name",
+            t.host.clone().map(Action::Copy),
+        ),
+        item(
+            "connection.copy_host_port",
+            "Copy as host:port",
+            t.host_port().map(Action::Copy),
+        ),
+        None,
+        item(
+            "connection.whois",
+            WHOIS_LABEL,
+            // Once asked, the answer is in the inspector.
+            t.owner
+                .filter(|a| !whois.contains_key(a))
+                .map(Action::Whois),
+        ),
+        None,
+        item(
+            "connection.redline",
+            "Inspect in Redline",
+            t.pid.filter(|_| can_link).map(Action::Redline),
+        ),
+        item(
+            "connection.reveal",
+            "Reveal Process in Finder",
+            (!t.path.is_empty()).then(|| Action::Reveal(t.path.clone())),
+        ),
+    ]
+}
+
+/// The right-click menu of a row; true when an item was clicked.
+fn item_menu(ui: &mut egui::Ui, list: Vec<Option<ItemAction>>, actions: &mut Vec<Action>) -> bool {
+    let mut clicked = false;
+    for entry in list {
+        match entry {
+            None => {
+                ui.separator();
+            }
+            Some(a) => {
+                let button = ui.add_enabled(a.action.is_some(), egui::Button::new(a.label));
+                if button.clicked()
+                    && let Some(action) = a.action
+                {
+                    actions.push(action);
+                    clicked = true;
+                }
+            }
+        }
+    }
+    clicked
+}
 
 pub struct App {
     /// Inside the Patina window: links go to the host instead of launching another app.
@@ -265,16 +347,14 @@ impl App {
         if self.pid.is_some() {
             view.push(item("view.everything", "Show Every Process Again"));
         }
-        let t = self.target().unwrap_or_default();
-        let connection = vec![
-            item("connection.copy_address", "Copy Address").enabled(t.addr.is_some()),
-            item("connection.copy_host", "Copy Host Name").enabled(t.host.is_some()),
-            item("connection.copy_host_port", "Copy as host:port").enabled(t.host_port().is_some()),
-            MenuItem::Separator,
-            item("connection.redline", "Inspect in Redline")
-                .enabled(t.pid.is_some() && self.can_link()),
-            item("connection.reveal", "Reveal Process in Finder").enabled(!t.path.is_empty()),
-        ];
+        let connection = self
+            .selected_actions()
+            .into_iter()
+            .map(|entry| match entry {
+                Some(a) => item(a.id, a.label).enabled(a.action.is_some()),
+                None => MenuItem::Separator,
+            })
+            .collect();
         vec![
             Menu {
                 title: "View".to_string(),
@@ -289,7 +369,6 @@ impl App {
 
     /// Does what the menu item with this id does. Unknown ids are ignored.
     pub fn menu_action(&mut self, ctx: &egui::Context, id: &str) {
-        let t = self.target().unwrap_or_default();
         let mut action = None;
         match id {
             "view.connections" => self.set_mode(Mode::Connections),
@@ -307,14 +386,13 @@ impl App {
             "view.paused" => self.set_paused(!self.paused),
             "view.find" => self.focus_search = true,
             "view.everything" => self.show_pid(None),
-            "connection.copy_address" => {
-                action = t.addr.map(|a| Action::Copy(a.to_string()));
-            }
-            "connection.copy_host" => action = t.host.clone().map(Action::Copy),
-            "connection.copy_host_port" => action = t.host_port().map(Action::Copy),
-            "connection.redline" => action = t.pid.map(Action::Redline),
-            "connection.reveal" => {
-                action = (!t.path.is_empty()).then(|| Action::Reveal(t.path.clone()));
+            other if other.starts_with("connection.") => {
+                action = self
+                    .selected_actions()
+                    .into_iter()
+                    .flatten()
+                    .find(|a| a.id == other)
+                    .and_then(|a| a.action);
             }
             other => {
                 if let Some(secs) = other
@@ -621,6 +699,12 @@ impl App {
         self.selected = self.row_sel(next);
     }
 
+    /// What can be done to the selection: the Connection menu.
+    fn selected_actions(&self) -> Vec<Option<ItemAction>> {
+        let t = self.target().unwrap_or_default();
+        item_actions(&t, self.can_link(), &self.whois)
+    }
+
     /// What the menu actions act on: the selection.
     fn target(&self) -> Option<Target> {
         target_of(
@@ -725,6 +809,11 @@ fn target_of(
                 addr,
                 host: addr.and_then(|a| host_name(a, names)).map(str::to_string),
                 port,
+                owner: c
+                    .key
+                    .remote
+                    .addr
+                    .filter(|a| addr::classify(*a) == Class::Public),
             }
         }
         Sel::Proc(pid) => Target {
@@ -737,6 +826,11 @@ fn target_of(
             Target {
                 addr: h.addrs.first().copied(),
                 host: h.named.then(|| h.host.clone()),
+                owner: h
+                    .addrs
+                    .first()
+                    .copied()
+                    .filter(|a| addr::classify(*a) == Class::Public),
                 ..Target::default()
             }
         }
@@ -963,11 +1057,12 @@ impl App {
         let names = self.resolve.then(|| self.resolver.names());
         let (conns, procs, rows, hosts) =
             (&self.tracker.conns, &self.procs, &self.rows, &self.hosts);
-        let (sort, selected, mode, can_link) = (
+        let (sort, selected, mode, can_link, whois) = (
             self.sort,
             self.selected.as_ref(),
             self.mode,
             self.can_link(),
+            &self.whois,
         );
         let now = Instant::now();
         let mut header_clicks: Vec<Col> = Vec::new();
@@ -1069,7 +1164,7 @@ impl App {
                     }
                     resp.context_menu(|ui| {
                         if let Some(t) = target_of(&sel, conns, procs, hosts, names)
-                            && target_buttons(ui, &t, can_link, actions)
+                            && item_menu(ui, item_actions(&t, can_link, whois), actions)
                         {
                             ui.close();
                         }
@@ -1087,7 +1182,12 @@ impl App {
         }
         let names = self.resolve.then(|| self.resolver.names());
         let (conns, procs, hosts) = (&self.tracker.conns, &self.procs, &self.hosts);
-        let (sort, selected, can_link) = (self.sort, self.selected.as_ref(), self.can_link());
+        let (sort, selected, can_link, whois) = (
+            self.sort,
+            self.selected.as_ref(),
+            self.can_link(),
+            &self.whois,
+        );
         let mut header_clicks: Vec<Col> = Vec::new();
         let (mut builder, shown) = fitted_table(&mut self.fitted, ui, Mode::Hosts, Col::Host);
         let cols = shown.as_slice();
@@ -1141,7 +1241,7 @@ impl App {
                     }
                     resp.context_menu(|ui| {
                         if let Some(t) = target_of(&sel, conns, procs, hosts, names)
-                            && target_buttons(ui, &t, can_link, actions)
+                            && item_menu(ui, item_actions(&t, can_link, whois), actions)
                         {
                             ui.close();
                         }
@@ -1496,11 +1596,7 @@ fn whois_part(ui: &mut egui::Ui, addr: IpAddr, pane: &Pane, actions: &mut Vec<Ac
     }
     match pane.whois.get(&addr) {
         None => {
-            if ui
-                .button("Who owns this address?")
-                .on_hover_text(WHOIS_TIP)
-                .clicked()
-            {
+            if ui.button(WHOIS_LABEL).on_hover_text(WHOIS_TIP).clicked() {
                 actions.push(Action::Whois(addr));
             }
         }
@@ -1523,48 +1619,25 @@ fn whois_part(ui: &mut egui::Ui, addr: IpAddr, pane: &Pane, actions: &mut Vec<Ac
     ui.add_space(6.0);
 }
 
-/// The actions as a wrapped row of buttons.
+/// The actions that apply to the item as a wrapped row of buttons, in the order of its menu.
+/// Whois has its button next to the address it asks about, where its answer appears.
 fn target_row(ui: &mut egui::Ui, pane: &Pane, actions: &mut Vec<Action>) {
     ui.horizontal_wrapped(|ui| {
-        target_buttons(ui, pane.target, pane.can_link, actions);
+        for a in item_actions(pane.target, pane.can_link, pane.whois)
+            .into_iter()
+            .flatten()
+            .filter(|a| a.id != "connection.whois")
+        {
+            let Some(action) = a.action else { continue };
+            let mut button = ui.button(a.label);
+            if a.id == "connection.redline" {
+                button = button.on_hover_text("What this process is and what else it is doing");
+            }
+            if button.clicked() {
+                actions.push(action);
+            }
+        }
     });
-}
-
-/// The actions that apply to this target; true when one was clicked.
-fn target_buttons(
-    ui: &mut egui::Ui,
-    t: &Target,
-    can_link: bool,
-    actions: &mut Vec<Action>,
-) -> bool {
-    let before = actions.len();
-    if let Some(pid) = t.pid.filter(|_| can_link)
-        && ui
-            .button("Inspect in Redline")
-            .on_hover_text("What this process is and what else it is doing")
-            .clicked()
-    {
-        actions.push(Action::Redline(pid));
-    }
-    if let Some(addr) = t.addr
-        && ui.button("Copy Address").clicked()
-    {
-        actions.push(Action::Copy(addr.to_string()));
-    }
-    if let Some(host) = &t.host
-        && ui.button("Copy Host Name").clicked()
-    {
-        actions.push(Action::Copy(host.clone()));
-    }
-    if let Some(text) = t.host_port()
-        && ui.button("Copy as host:port").clicked()
-    {
-        actions.push(Action::Copy(text));
-    }
-    if !t.path.is_empty() && ui.button("Reveal Process in Finder").clicked() {
-        actions.push(Action::Reveal(t.path.clone()));
-    }
-    actions.len() > before
 }
 
 // MARK: cells and widgets
@@ -1692,6 +1765,9 @@ fn fitted_table<'u>(
     mode: Mode,
     wide: Col,
 ) -> (TableBuilder<'u>, Vec<Col>) {
+    // Text that can be selected takes the click: a click or right-click on a name or an
+    // address would not reach its row.
+    ui.style_mut().interaction.selectable_labels = false;
     let width = ui.available_rect_before_wrap().width() - ui.spacing().scroll.allocated_width();
     let margin = ui.visuals().table.cell_margin.sum().x;
     let fit = fit_columns(table::columns(mode), wide, width, margin);
@@ -2345,6 +2421,71 @@ mod tests {
         app.selected = Some(Sel::Conn(app.tracker.conns[3].key));
         let t = app.target().unwrap();
         assert_eq!((t.addr, t.port, t.host_port()), (None, Some(3000), None));
+    }
+
+    #[test]
+    fn the_right_click_menu_and_the_connection_menu_offer_the_same_actions() {
+        let (mut app, _tx, ctx) = fed();
+        app.embedded = true;
+        // What the menu bar shows and what a right-click on the row draws, as (id, enabled),
+        // None for a separator.
+        let shape = |app: &App, sel: &Sel| {
+            let bar: Vec<Option<(String, bool)>> = app.menus()[1]
+                .items
+                .iter()
+                .map(|item| match item {
+                    MenuItem::Action { id, enabled, .. } => Some((id.clone(), *enabled)),
+                    _ => None,
+                })
+                .collect();
+            let t =
+                target_of(sel, &app.tracker.conns, &app.procs, &app.hosts, app.names()).unwrap();
+            let row: Vec<Option<(String, bool)>> = item_actions(&t, app.can_link(), &app.whois)
+                .into_iter()
+                .map(|e| e.map(|a| (a.id.to_string(), a.action.is_some())))
+                .collect();
+            (bar, row)
+        };
+
+        let conn = Sel::Conn(app.tracker.conns[0].key);
+        app.selected = Some(conn.clone());
+        let (bar, row) = shape(&app, &conn);
+        assert_eq!(bar, row);
+        let enabled_ids: Vec<&str> = row
+            .iter()
+            .flatten()
+            .filter(|e| e.1)
+            .map(|e| &*e.0)
+            .collect();
+        assert_eq!(
+            enabled_ids,
+            [
+                "connection.copy_address",
+                "connection.copy_host_port",
+                "connection.whois",
+                "connection.redline",
+                "connection.reveal"
+            ]
+        );
+        // Once whois was asked (never run here), its answer is in the inspector.
+        app.whois.insert("198.51.100.7".parse().unwrap(), None);
+        let (bar, row) = shape(&app, &conn);
+        assert_eq!(bar, row);
+        assert!(!enabled(&app.menus(), "connection.whois"));
+
+        // A process row and a host row: the same list, other actions enabled.
+        let proc_row = Sel::Proc(10);
+        app.selected = Some(proc_row.clone());
+        let (bar, row) = shape(&app, &proc_row);
+        assert_eq!(bar, row);
+        assert!(!enabled(&app.menus(), "connection.copy_address"));
+        app.menu_action(&ctx, "view.hosts");
+        app.logic(&ctx, true);
+        let host = app.row_sel(0).unwrap();
+        app.selected = Some(host.clone());
+        let (bar, row) = shape(&app, &host);
+        assert_eq!(bar, row);
+        assert!(!enabled(&app.menus(), "connection.reveal"));
     }
 
     #[test]

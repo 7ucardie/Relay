@@ -104,12 +104,14 @@ state or interface. Every word must match. Search results are a flat list.
 | A remote host | Its addresses, its connections per process, rates and totals |
 
 **Actions**, in the inspector, on right-click and in the Connection menu: Copy Address, Copy Host Name,
-Copy as `host:port`, Reveal Process in Finder. With [Redline](https://github.com/7ucardie/Redline) in
-/Applications or ~/Applications, Inspect in Redline opens it on the process that owns the connection.
+Copy as `host:port`; Who Owns This Address? (see below); Inspect in Redline, Reveal Process in Finder.
+With [Redline](https://github.com/7ucardie/Redline) in /Applications or ~/Applications, Inspect in
+Redline opens it on the process that owns the connection.
 
 **Menus** are in the macOS menu bar: View (the three views, group by process, the Show toggles, Show All,
 Reset Filters, Resolve Names, Pause, update interval, Find) and Connection (the actions above, for the
-selected row).
+selected row). Right-click a row (a connection, a listening port, a process or a host) to select it and
+get the same menu next to it: the same actions in the same order, greyed out where they do not apply.
 
 Click selects, ↑ and ↓ move the selection, double-click folds and unfolds a process, Esc clears the search
 and then the selection. `relay 1234` starts with only the connections of that pid (it shows as a chip next
@@ -122,9 +124,9 @@ to the search field; click it to list everything again), `relay github` with tha
   answer is kept until you quit. So that server learns which addresses Relay showed you. Loopback is
   shown as `localhost` without asking; wildcard, multicast and link-local addresses are never looked up.
   Switch Resolve names off and Relay asks nothing and shows addresses only.
-- **Who owns this address?** in the inspector runs `/usr/bin/whois` for that one public address and shows
+- **Who Owns This Address?** in the inspector, the right-click menu or the Connection menu runs `/usr/bin/whois` for that one public address and shows
   the organisation, network name, description, range and country lines of the answer. It sends the address to the
-  WHOIS servers of the internet registries. Nothing is sent unless you click the button.
+  WHOIS servers of the internet registries. Nothing is sent unless you choose it.
 
 Nothing else is sent anywhere.
 
