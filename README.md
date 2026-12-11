@@ -31,8 +31,14 @@ selected connection is. The idea of Sysinternals TCPView, for macOS. Rust and eg
 
 ## Install
 
-There is no release yet: [build it yourself](#build-and-run), or make `Relay.app` with
-[the packaging script](#package-and-sign) and move it to Applications.
+Download `relay-<version>-darwin-arm64.tar.gz` (Apple silicon) or `-darwin-amd64.tar.gz` (Intel) from
+the [latest release](https://github.com/7ucardie/Relay/releases/latest), unpack it and move `Relay.app`
+to Applications. `SHA256SUMS` in the release lists the checksum of each file. The app is not signed with
+a Developer ID yet: the first time, macOS refuses to open it; allow it under System Settings › Privacy &
+Security › Open Anyway.
+
+Or [build it yourself](#build-and-run). A tag `vX.Y.Z` that matches the version in Cargo.toml makes a
+release: the Release workflow builds both archives and publishes them.
 
 ## What it shows
 
