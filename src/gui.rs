@@ -140,6 +140,8 @@ pub struct App {
     whois_rx: Receiver<(IpAddr, Result<Owner, String>)>,
     notice: Option<(String, Instant)>,
     redline: Option<PathBuf>,
+    /// The view and the width its table's columns were last fitted to.
+    fitted: Option<(Mode, i32)>,
 }
 
 /// The standalone window. `start` is what was typed after `relay`: a pid to show the
@@ -412,6 +414,7 @@ impl App {
             whois_rx,
             notice: None,
             redline: find_redline(),
+            fitted: None,
         }
     }
 
@@ -966,20 +969,8 @@ impl App {
             self.mode,
             self.can_link(),
         );
-        let cols = table::columns(mode);
         let now = Instant::now();
         let mut header_clicks: Vec<Col> = Vec::new();
-        let mut builder = TableBuilder::new(ui)
-            .id_salt(if mode == Mode::Listening {
-                "listening"
-            } else {
-                "conns"
-            })
-            .striped(true)
-            .resizable(true)
-            .sense(egui::Sense::click())
-            .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-            .min_scrolled_height(0.0);
         // The widest column takes what is left: the remote end, or the local one when
         // there is no remote.
         let wide = if mode == Mode::Listening {
@@ -987,9 +978,8 @@ impl App {
         } else {
             Col::Remote
         };
-        for &col in cols {
-            builder = builder.column(column(col, col == wide));
-        }
+        let (mut builder, shown) = fitted_table(&mut self.fitted, ui, mode, wide);
+        let cols = shown.as_slice();
         if let Some(row) = self.scroll_to.take() {
             builder = builder.scroll_to_row(row, None);
         }
@@ -1022,7 +1012,6 @@ impl App {
                             for &col in cols {
                                 row.col(|ui| match col {
                                     Col::Process => {
-                                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                                         let arrow = if *open { "▾" } else { "▸" };
                                         if ui
                                             .add(egui::Button::new(arrow).frame(false).small())
@@ -1030,13 +1019,10 @@ impl App {
                                         {
                                             actions.push(Action::Toggle(*pid));
                                         }
-                                        let name = ui.label(
-                                            egui::RichText::new(proc_name(procs, *pid)).strong(),
-                                        );
-                                        if let Some(p) = info.filter(|p| !p.path.is_empty()) {
-                                            name.on_hover_text(&p.path);
-                                        }
-                                        ui.weak(pid.to_string());
+                                        let name =
+                                            egui::RichText::new(proc_name(procs, *pid)).strong();
+                                        let path = info.map_or("", |p| p.path.as_str());
+                                        name_and_pid(ui, name, Some(*pid), path);
                                     }
                                     Col::Remote | Col::Local if col == wide => {
                                         let what = match (mode, *n) {
@@ -1102,18 +1088,9 @@ impl App {
         let names = self.resolve.then(|| self.resolver.names());
         let (conns, procs, hosts) = (&self.tracker.conns, &self.procs, &self.hosts);
         let (sort, selected, can_link) = (self.sort, self.selected.as_ref(), self.can_link());
-        let cols = table::columns(Mode::Hosts);
         let mut header_clicks: Vec<Col> = Vec::new();
-        let mut builder = TableBuilder::new(ui)
-            .id_salt("hosts")
-            .striped(true)
-            .resizable(true)
-            .sense(egui::Sense::click())
-            .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-            .min_scrolled_height(0.0);
-        for &col in cols {
-            builder = builder.column(column(col, col == Col::Host));
-        }
+        let (mut builder, shown) = fitted_table(&mut self.fitted, ui, Mode::Hosts, Col::Host);
+        let cols = shown.as_slice();
         if let Some(row) = self.scroll_to.take() {
             builder = builder.scroll_to_row(row, None);
         }
@@ -1196,9 +1173,11 @@ impl App {
             can_link: self.can_link(),
             target: &target,
         };
+        // Narrower in a narrow window, which leaves the table room for its traffic columns.
+        let size = (ui.available_width() * 0.3).clamp(300.0, 420.0);
         egui::Panel::right("inspector")
             .resizable(true)
-            .default_size(420.0)
+            .default_size(size)
             .show(ui, |ui| {
                 ui.add_space(6.0);
                 egui::ScrollArea::vertical()
@@ -1590,22 +1569,167 @@ fn target_buttons(
 
 // MARK: cells and widgets
 
-fn column(col: Col, remainder: bool) -> Column {
-    if remainder {
-        return Column::remainder().at_least(170.0).clip(true);
-    }
+/// How a column of the table is sized: by its content, or by a share of the room.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Width {
+    /// Numbers and short words: this wide, and never narrower than `min`.
+    Fixed { width: f32, min: f32 },
+    /// Names and addresses, truncated: this share of what the fixed columns leave.
+    Share { share: f32, min: f32, max: f32 },
+}
+
+fn width_of(col: Col) -> Width {
+    let fixed = |width, min| Width::Fixed { width, min };
     match col {
-        Col::Process => Column::initial(220.0).at_least(130.0).clip(true),
-        Col::Proto => Column::initial(64.0).at_least(56.0),
-        Col::Local | Col::Remote => Column::initial(170.0).at_least(90.0).clip(true),
-        Col::State => Column::initial(92.0).at_least(64.0).clip(true),
-        Col::Iface => Column::initial(70.0).at_least(50.0).clip(true),
-        Col::Age => Column::initial(64.0).at_least(52.0),
-        Col::Host => Column::initial(300.0).at_least(170.0).clip(true),
-        Col::Address => Column::initial(250.0).at_least(110.0).clip(true),
-        Col::Class => Column::initial(84.0).at_least(64.0),
-        Col::Procs | Col::Conns => Column::initial(96.0).at_least(80.0),
-        Col::In | Col::Out | Col::TotalIn | Col::TotalOut => Column::initial(84.0).at_least(70.0),
+        Col::Process => Width::Share {
+            share: 0.3,
+            min: 90.0,
+            max: 260.0,
+        },
+        Col::Local => Width::Share {
+            share: 0.25,
+            min: 70.0,
+            max: 320.0,
+        },
+        Col::Address => Width::Share {
+            share: 0.4,
+            min: 100.0,
+            max: 300.0,
+        },
+        // The widest column of each view, which takes whatever is left.
+        Col::Remote => Width::Share {
+            share: 1.0,
+            min: 100.0,
+            max: f32::INFINITY,
+        },
+        Col::Host => Width::Share {
+            share: 1.0,
+            min: 120.0,
+            max: f32::INFINITY,
+        },
+        Col::Proto => fixed(54.0, 44.0),
+        Col::State => fixed(72.0, 56.0),
+        Col::Iface => fixed(58.0, 40.0),
+        Col::In | Col::Out => fixed(66.0, 56.0),
+        Col::TotalIn | Col::TotalOut => fixed(62.0, 56.0),
+        Col::Age => fixed(52.0, 44.0),
+        Col::Class => fixed(64.0, 52.0),
+        Col::Procs => fixed(74.0, 60.0),
+        Col::Conns => fixed(86.0, 70.0),
+    }
+}
+
+fn min_width(col: Col) -> f32 {
+    match width_of(col) {
+        Width::Fixed { min, .. } | Width::Share { min, .. } => min,
+    }
+}
+
+/// Left out, in this order, when the table is too narrow for every column: the inspector
+/// still shows them for the selected row.
+const DROPPED_FIRST: [Col; 5] = [Col::Iface, Col::Proto, Col::Local, Col::Class, Col::Procs];
+
+/// The columns of `cols` that fit in `width` points, each with its starting width; `wide`
+/// takes what the others leave. `margin` is what the table adds around each column.
+fn fit_columns(cols: &[Col], wide: Col, width: f32, margin: f32) -> Vec<(Col, f32)> {
+    let mut shown = cols.to_vec();
+    let fixed = |shown: &[Col]| -> f32 {
+        shown
+            .iter()
+            .map(|&c| match width_of(c) {
+                Width::Fixed { width, .. } => width,
+                Width::Share { .. } => 0.0,
+            })
+            .sum()
+    };
+    let room = |shown: &[Col]| width - margin * shown.len() as f32;
+    let shares = |shown: &[Col]| -> f32 {
+        shown
+            .iter()
+            .filter(|c| matches!(width_of(**c), Width::Share { .. }))
+            .map(|&c| min_width(c))
+            .sum()
+    };
+    while fixed(&shown) + shares(&shown) > room(&shown) {
+        let Some(drop) = DROPPED_FIRST
+            .iter()
+            .find(|c| **c != wide && shown.contains(c))
+        else {
+            break;
+        };
+        shown.retain(|c| c != drop);
+    }
+    let left = room(&shown) - fixed(&shown);
+    let mut taken = 0.0;
+    let mut widths: Vec<(Col, f32)> = shown
+        .iter()
+        .map(|&col| {
+            let w = match width_of(col) {
+                Width::Fixed { width, .. } => width,
+                Width::Share { .. } if col == wide => 0.0,
+                Width::Share { share, min, max } => (left * share).clamp(min, max),
+            };
+            if col != wide && matches!(width_of(col), Width::Share { .. }) {
+                taken += w;
+            }
+            (col, w)
+        })
+        .collect();
+    for (col, w) in &mut widths {
+        if *col == wide {
+            *w = (left - taken).max(min_width(wide));
+        }
+    }
+    widths
+}
+
+/// The table of a view with the columns that fit its room. The widths start over whenever
+/// that room changes (the window, the inspector) so that the traffic columns stay in sight;
+/// `fitted` is the view and room they were last fitted to.
+fn fitted_table<'u>(
+    fitted: &mut Option<(Mode, i32)>,
+    ui: &'u mut egui::Ui,
+    mode: Mode,
+    wide: Col,
+) -> (TableBuilder<'u>, Vec<Col>) {
+    let width = ui.available_rect_before_wrap().width() - ui.spacing().scroll.allocated_width();
+    let margin = ui.visuals().table.cell_margin.sum().x;
+    let fit = fit_columns(table::columns(mode), wide, width, margin);
+    let mut builder = TableBuilder::new(ui)
+        .id_salt(match mode {
+            Mode::Connections => "conns",
+            Mode::Listening => "listening",
+            Mode::Hosts => "hosts",
+        })
+        .striped(true)
+        .resizable(true)
+        .sense(egui::Sense::click())
+        .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+        .min_scrolled_height(0.0);
+    let key = (mode, width.round() as i32);
+    if *fitted != Some(key) {
+        builder.reset();
+        *fitted = Some(key);
+    }
+    for &(col, w) in &fit {
+        builder = builder.column(column(col, w, col == wide));
+    }
+    (builder, fit.into_iter().map(|(col, _)| col).collect())
+}
+
+fn column(col: Col, width: f32, wide: bool) -> Column {
+    let min = min_width(col);
+    if wide {
+        // Not resizable: it follows the window and the others.
+        return Column::remainder()
+            .at_least(min)
+            .clip(true)
+            .resizable(false);
+    }
+    match width_of(col) {
+        Width::Share { .. } => Column::initial(width).at_least(min).clip(true),
+        // Never clipped: a number cut short reads as another number.
+        Width::Fixed { .. } => Column::initial(width).at_least(min),
     }
 }
 
@@ -1644,18 +1768,13 @@ fn conn_cell(ui: &mut egui::Ui, col: Col, cell: &Cell) {
     }
     match col {
         Col::Process => {
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            if cell.nested {
-                // Under its process: the name is on the row above.
-                ui.add_space(22.0);
-            }
             let text = egui::RichText::new(cell.name);
-            let name = ui.label(if cell.nested { text.weak() } else { text });
-            if !cell.path.is_empty() {
-                name.on_hover_text(cell.path);
-            }
-            if !cell.nested {
-                ui.weak(c.key.pid.to_string());
+            if cell.nested {
+                // Under its process: the name and pid are on the row above.
+                ui.add_space(22.0);
+                name_and_pid(ui, text.weak(), None, cell.path);
+            } else {
+                name_and_pid(ui, text, Some(c.key.pid), cell.path);
             }
         }
         Col::Proto => {
@@ -1667,21 +1786,44 @@ fn conn_cell(ui: &mut egui::Ui, col: Col, cell: &Cell) {
             );
         }
         Col::Remote => {
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             let Some(addr) = c.key.remote.addr else {
                 return;
             };
+            let style = ui.style().clone();
+            let mut job = egui::text::LayoutJob::default();
             let shown = match cell.host {
-                Some(host) => ui.label(host),
-                None => ui.label(egui::RichText::new(addr.to_string()).monospace()),
+                Some(host) => egui::RichText::new(host),
+                None => egui::RichText::new(addr.to_string()).monospace(),
             };
-            shown.on_hover_text(format!("{}\n{}", c.key.remote.text(), addr::explain(addr)));
+            shown.append_to(
+                &mut job,
+                &style,
+                egui::FontSelection::Default,
+                egui::Align::Center,
+            );
             if let Some(port) = c.key.remote.port {
-                ui.weak(match addr::port_name(port) {
-                    Some(name) => format!(":{port} {name}"),
-                    None => format!(":{port}"),
-                });
+                let port = match addr::port_name(port) {
+                    Some(name) => format!("  :{port} {name}"),
+                    None => format!("  :{port}"),
+                };
+                egui::RichText::new(port).weak().append_to(
+                    &mut job,
+                    &style,
+                    egui::FontSelection::Default,
+                    egui::Align::Center,
+                );
             }
+            let full = match cell.host {
+                Some(host) => format!("{host}\n{}", c.key.remote.text()),
+                None => c.key.remote.text(),
+            };
+            // The full name and address on hover, however narrow the column.
+            ui.add(
+                egui::Label::new(job)
+                    .truncate()
+                    .show_tooltip_when_elided(false),
+            )
+            .on_hover_text(format!("{full}\n{}", addr::explain(addr)));
         }
         Col::State => {
             let text = egui::RichText::new(c.state_text());
@@ -1707,6 +1849,41 @@ fn conn_cell(ui: &mut egui::Ui, col: Col, cell: &Cell) {
             true,
         ),
         Col::Host | Col::Address | Col::Class | Col::Procs | Col::Conns => {}
+    }
+}
+
+/// A process name, truncated to its column with the pid after it; the name in full and the
+/// executable's path on hover.
+fn name_and_pid(ui: &mut egui::Ui, name: egui::RichText, pid: Option<i32>, path: &str) {
+    let full = name.text().to_string();
+    let style = ui.style().clone();
+    let mut job = egui::text::LayoutJob::default();
+    name.append_to(
+        &mut job,
+        &style,
+        egui::FontSelection::Default,
+        egui::Align::Center,
+    );
+    if let Some(pid) = pid {
+        egui::RichText::new(format!("  {pid}")).weak().append_to(
+            &mut job,
+            &style,
+            egui::FontSelection::Default,
+            egui::Align::Center,
+        );
+    }
+    let label = ui.add(
+        egui::Label::new(job)
+            .truncate()
+            .show_tooltip_when_elided(false),
+    );
+    if label.hovered() {
+        let tip = if path.is_empty() {
+            full
+        } else {
+            format!("{full}\n{path}")
+        };
+        label.on_hover_text(tip);
     }
 }
 
@@ -2324,6 +2501,59 @@ mod tests {
         app.menu_action(&ctx, "view.resolve");
         // The three public addresses; never loopback or a wildcard.
         assert_eq!(app.resolver.waiting(), 3);
+    }
+
+    #[test]
+    fn the_columns_fit_and_the_traffic_stays_in_sight() {
+        let margin = 8.0;
+        let check = |mode: Mode, wide: Col, width: f32| {
+            let fit = fit_columns(table::columns(mode), wide, width, margin);
+            let used: f32 = fit.iter().map(|(_, w)| w + margin).sum();
+            for &(col, w) in &fit {
+                assert!(w >= min_width(col), "{col:?} at {width}: {w}");
+            }
+            (fit.iter().map(|(c, _)| *c).collect::<Vec<Col>>(), used)
+        };
+        let traffic = [Col::In, Col::Out, Col::TotalIn, Col::TotalOut, Col::Age];
+
+        // The window as it opens, without and with the inspector.
+        for width in [1460.0, 1050.0] {
+            let (shown, used) = check(Mode::Connections, Col::Remote, width);
+            assert_eq!(shown, table::columns(Mode::Connections), "at {width}");
+            assert!(used <= width + 0.5, "{used} > {width}");
+        }
+        // 1100 pt with the inspector.
+        let (shown, used) = check(Mode::Connections, Col::Remote, 760.0);
+        assert!(used <= 760.5, "{used}");
+        assert!(!shown.contains(&Col::Iface));
+        assert!(shown.contains(&Col::Remote) && shown.contains(&Col::Process));
+        assert!(traffic.iter().all(|c| shown.contains(c)));
+
+        // Too narrow for anything else: the remote end and the traffic are what is left.
+        let (shown, _) = check(Mode::Connections, Col::Remote, 300.0);
+        assert_eq!(
+            shown,
+            [
+                Col::Process,
+                Col::Remote,
+                Col::State,
+                Col::In,
+                Col::Out,
+                Col::TotalIn,
+                Col::TotalOut,
+                Col::Age
+            ]
+        );
+
+        // Listening ports have no remote: the local end is the wide one and stays.
+        let (shown, used) = check(Mode::Listening, Col::Local, 760.0);
+        assert!(shown.contains(&Col::Local) && used <= 760.5);
+        let (shown, used) = check(Mode::Hosts, Col::Host, 1050.0);
+        assert_eq!(shown, table::columns(Mode::Hosts));
+        assert!(used <= 1050.5, "{used}");
+        let (shown, used) = check(Mode::Hosts, Col::Host, 760.0);
+        assert!(!shown.contains(&Col::Class) && shown.contains(&Col::Host));
+        assert!(used <= 760.5, "{used}");
     }
 
     #[test]
