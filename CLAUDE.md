@@ -1,0 +1,43 @@
+# Relay
+
+Every network connection and listening port on your Mac, per process, with host names: Rust (edition
+2024), egui/eframe, the same stack and packaging as [Redline](https://github.com/7ucardie/Redline) and
+[RustDU](https://github.com/7ucardie/RustDU). macOS only.
+
+## Checks
+
+Run all three before saying a change works, and quote their result:
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+```
+
+The tests run Apple's `nettop` and read this machine's real connections (a listener and a connection the
+test itself opens on 127.0.0.1), so they only run on macOS. No test runs `whois` or asks a DNS server:
+the only lookup is of loopback, which /etc/hosts answers. Keep parsing and classification in plain
+functions with a fixture test: `nettop::parse`, `parse_block`, `parse_process`, `parse_flow`,
+`parse_endpoint`, `diff`, `addr::classify`, `resolvable`, `port_name`, `whois::extract`,
+`parse_codesign`, `Tracker::update`, `build_rows`, `build_hosts`, `sentence`. Fixtures use documentation
+addresses (192.0.2.x, 198.51.100.x, 2001:db8::), never real ones.
+
+## Rules
+
+- Relay only reads; it has no call that acts on a process or connection. macOS lets an app block or
+  close a connection only through a Network Extension with an entitlement from Apple.
+- The window never waits on the kernel, the network or a subprocess: `nettop` and libproc run on the
+  sampler thread, `getnameinfo` on the resolver's workers, `codesign` and `whois` on their own threads.
+- Nothing about an address leaves the Mac unless the user allows it: reverse DNS only while Resolve
+  names is on (it asks the configured DNS server, once per address, never for loopback, wildcard,
+  multicast or link-local addresses), `whois` only when its button is clicked.
+- Of a process Relay reads the name and the executable path, nothing else: never its arguments or
+  environment, which often hold secrets.
+- No screenshot in the repository, and no real address or host name in a fixture: both would show
+  somebody's connections.
+- Relay is a library with a thin binary. `App::embedded`, `logic`, `ui`, `show_search`, `show_pid` and
+  `take_links`, `menus` and `menu_action` are what the Patina suite builds against: change them
+  together with [Patina](https://github.com/7ucardie/Patina). src/menu.rs is the suite's menu
+  contract, the same file as in Redline. Embedded, a link goes to the host as a `Link`; standalone it
+  launches the other app.
+- Comment only the why. Update README.md when a column, view, filter, action or script changes.
