@@ -1,5 +1,5 @@
 [package]
-name = "relay"
+name = "patina-relay"
 version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
@@ -8,6 +8,14 @@ license = "MIT"
 keywords = ["macos", "network-monitor", "netstat", "open-ports", "egui"]
 categories = ["os::macos-apis", "gui", "network-programming"]
 repository = "https://github.com/7ucardie/Relay"
+
+# The crate is patina-relay on crates.io; the library and the program keep their names.
+[lib]
+name = "relay"
+
+[[bin]]
+name = "relay"
+path = "src/main.rs"
 
 [dependencies]
 libc = "0.2.191"
