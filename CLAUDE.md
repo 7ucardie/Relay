@@ -53,8 +53,11 @@ a pid, Quit, and quitting when stdin closes.
 - The right-click menu of a row and the item menu in the menu bar (Connection) are built from the same
   list, `item_actions`: same ids, labels, order, separators and disabled items. The inspector's buttons
   come from it too. Add an action there, never to one of them alone.
-- src/module.rs is the Patina suite's module protocol, copied verbatim from Patina's `main`: never edit
-  it here; change it in Patina and copy it into every module, and `cmp` it against Patina's. `relay
-  --patina-module` serves `App` through it (`serve_module` in src/gui.rs); served, Relay takes its look
-  from Patina and never sets visuals, and `Link::Process` goes out as the module `Link::Process`.
+- src/module.rs is the Patina suite's module protocol (revision 2), copied verbatim from Patina's
+  `main`: never edit it here; change it in Patina and copy it into every module, and `cmp` it against
+  Patina's. `relay --patina-module` serves `App` through it (`serve_module` in src/gui.rs); served,
+  Relay takes its look from Patina and never sets visuals, and `Link::Process` goes out as the module
+  `Link::Process`, `ContainProcess` and `ContainAddress` as theirs. Contain… is in `item_actions` only
+  where those links arrive: embedded and `module::revision(ctx).is_none_or(|r| r >= 2)`. It is a link,
+  never an action: Contain acts only after asking in its own dialog.
 - Comment only the why. Update README.md when a column, view, filter, action or script changes.

@@ -104,9 +104,12 @@ state or interface. Every word must match. Search results are a flat list.
 | A remote host | Its addresses, its connections per process, rates and totals |
 
 **Actions**, in the inspector, on right-click and in the Connection menu: Copy Address, Copy Host Name,
-Copy as `host:port`; Who Owns This Address? (see below); Inspect in Redline, Reveal Process in Finder.
-With [Redline](https://github.com/7ucardie/Redline) in /Applications or ~/Applications, Inspect in
-Redline opens it on the process that owns the connection.
+Copy as `host:port`; Who Owns This Address? (see below); Inspect in Redline, Reveal Process in Finder;
+Contain…. With [Redline](https://github.com/7ucardie/Redline) in /Applications or ~/Applications, Inspect
+in Redline opens it on the process that owns the connection. Contain…: in Patina, sends the process and
+the address at the other end to Contain, which asks before it acts; the address only when there is one
+to block (not for a listening socket, loopback or no address). Not shown on its own, nor in a Patina too
+old for it. Relay itself still only reads.
 
 **Menus** are in the macOS menu bar: View (the three views, group by process, the Show toggles, Show All,
 Reset Filters, Resolve Names, Pause, update interval, Find) and Connection (the actions above, for the
@@ -151,7 +154,7 @@ section, and Relay stops measuring while its section is off screen.
 **As a Patina module**: `relay --patina-module` runs Relay without a window of its own, for Patina to
 show inside its window. Patina sends it the mouse, the keyboard and its theme over stdin; Relay answers
 with what it drew, its menus (View, Connection) and its links over stdout (the protocol is src/module.rs,
-the same file in Patina and every module). nettop, the name lookups and whois run in that process, and it
+revision 2, the same file in Patina and every module). nettop, the name lookups and whois run in that process, and it
 stops measuring while its section is off screen. A jump from another app shows a pid's connections or a
 search; Inspect in Redline goes to Patina, which opens Redline on the process. It quits when Patina tells
 it to or goes away. Patina runs a build of your own when its settings name it:

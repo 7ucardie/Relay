@@ -46,6 +46,18 @@ const WHOIS_TIP: &str = "Runs whois, which sends this address to the registries'
 pub enum Link {
     /// The process that owns a connection (Redline).
     Process(i32),
+    /// This process, for Contain to act on: Contain asks before it does anything, so Relay
+    /// still only reads.
+    ContainProcess(i32),
+    /// The address at the other end, for Contain to block.
+    ContainAddress(String),
+}
+
+/// Which sibling apps an item can be inspected in, or sent to.
+#[derive(Clone, Copy)]
+struct Links {
+    redline: bool,
+    contain: bool,
 }
 
 /// What the inspector is on.
@@ -69,6 +81,9 @@ struct Target {
     port: Option<u16>,
     /// The public address at the other end, which whois can be asked about.
     owner: Option<IpAddr>,
+    /// The address at the other end that Contain could block: none for a listening socket,
+    /// and never this Mac itself (loopback) or no address at all.
+    peer: Option<IpAddr>,
 }
 
 impl Target {
@@ -92,6 +107,10 @@ enum Action {
     Sign(String),
     Redline(i32),
     Whois(IpAddr),
+    Contain {
+        pid: Option<i32>,
+        addr: Option<IpAddr>,
+    },
 }
 
 /// None while whois runs.
@@ -111,11 +130,11 @@ struct ItemAction {
 /// menu, the right-click menu of a row and the inspector's buttons are all made from this.
 fn item_actions(
     t: &Target,
-    can_link: bool,
+    links: Links,
     whois: &HashMap<IpAddr, WhoisState>,
 ) -> Vec<Option<ItemAction>> {
     let item = |id, label, action| Some(ItemAction { id, label, action });
-    vec![
+    let mut items = vec![
         item(
             "connection.copy_address",
             "Copy Address",
@@ -144,14 +163,29 @@ fn item_actions(
         item(
             "connection.redline",
             "Inspect in Redline",
-            t.pid.filter(|_| can_link).map(Action::Redline),
+            t.pid.filter(|_| links.redline).map(Action::Redline),
         ),
         item(
             "connection.reveal",
             "Reveal Process in Finder",
             (!t.path.is_empty()).then(|| Action::Reveal(t.path.clone())),
         ),
-    ]
+    ];
+    if links.contain {
+        // Both go: the user picks in Contain what, if anything, to do.
+        items.extend([
+            None,
+            item(
+                "connection.contain",
+                "Contain…",
+                (t.pid.is_some() || t.peer.is_some()).then_some(Action::Contain {
+                    pid: t.pid,
+                    addr: t.peer,
+                }),
+            ),
+        ]);
+    }
+    items
 }
 
 /// The right-click menu of a row; true when an item was clicked.
@@ -179,6 +213,8 @@ fn item_menu(ui: &mut egui::Ui, list: Vec<Option<ItemAction>>, actions: &mut Vec
 pub struct App {
     /// Inside the Patina window: links go to the host instead of launching another app.
     embedded: bool,
+    /// Says, when served as a module, which links the Patina reads.
+    ctx: egui::Context,
     links: Vec<Link>,
     /// The section is the one on screen; measuring stops while it is not.
     active: bool,
@@ -289,6 +325,7 @@ impl App {
         let wake = ctx.clone();
         let resolver = Resolver::start(move || wake.request_repaint());
         let mut app = App::new(ctl, rx, resolver);
+        app.ctx = ctx.clone();
         app.embedded = embedded;
         app
     }
@@ -458,6 +495,7 @@ impl App {
         let (whois_tx, whois_rx) = mpsc::channel();
         App {
             embedded: false,
+            ctx: egui::Context::default(),
             links: Vec::new(),
             active: true,
             ctl,
@@ -534,8 +572,13 @@ impl App {
         }
     }
 
-    fn can_link(&self) -> bool {
-        self.embedded || self.redline.is_some()
+    fn links(&self) -> Links {
+        Links {
+            redline: self.embedded || self.redline.is_some(),
+            // Contain takes no target from a command line, so on its own there is nothing to
+            // send; a Patina older than revision 2 would drop the links.
+            contain: self.embedded && crate::module::revision(&self.ctx).is_none_or(|r| r >= 2),
+        }
     }
 
     fn names(&self) -> Option<&Names> {
@@ -702,7 +745,7 @@ impl App {
     /// What can be done to the selection: the Connection menu.
     fn selected_actions(&self) -> Vec<Option<ItemAction>> {
         let t = self.target().unwrap_or_default();
-        item_actions(&t, self.can_link(), &self.whois)
+        item_actions(&t, self.links(), &self.whois)
     }
 
     /// What the menu actions act on: the selection.
@@ -741,6 +784,11 @@ impl App {
                 }
             }
             Action::Redline(pid) if self.embedded => self.links.push(Link::Process(pid)),
+            Action::Contain { pid, addr } => {
+                self.links.extend(pid.map(Link::ContainProcess));
+                self.links
+                    .extend(addr.map(|a| Link::ContainAddress(a.to_string())));
+            }
             Action::Redline(pid) => {
                 if let Some(app) = &self.redline {
                     // -n: a Redline that is already open would ignore the pid.
@@ -787,6 +835,12 @@ impl App {
     }
 }
 
+/// An address at the other end that could be blocked, as Contain should read it.
+fn peer(addr: IpAddr) -> Option<IpAddr> {
+    let addr = addr.to_canonical();
+    (!matches!(addr::classify(addr), Class::Loopback | Class::Unspecified)).then_some(addr)
+}
+
 fn target_of(
     sel: &Sel,
     conns: &[Conn],
@@ -814,6 +868,7 @@ fn target_of(
                     .remote
                     .addr
                     .filter(|a| addr::classify(*a) == Class::Public),
+                peer: c.key.remote.addr.and_then(peer),
             }
         }
         Sel::Proc(pid) => Target {
@@ -831,6 +886,7 @@ fn target_of(
                     .first()
                     .copied()
                     .filter(|a| addr::classify(*a) == Class::Public),
+                peer: h.addrs.first().copied().and_then(peer),
                 ..Target::default()
             }
         }
@@ -1057,11 +1113,11 @@ impl App {
         let names = self.resolve.then(|| self.resolver.names());
         let (conns, procs, rows, hosts) =
             (&self.tracker.conns, &self.procs, &self.rows, &self.hosts);
-        let (sort, selected, mode, can_link, whois) = (
+        let (sort, selected, mode, links, whois) = (
             self.sort,
             self.selected.as_ref(),
             self.mode,
-            self.can_link(),
+            self.links(),
             &self.whois,
         );
         let now = Instant::now();
@@ -1164,7 +1220,7 @@ impl App {
                     }
                     resp.context_menu(|ui| {
                         if let Some(t) = target_of(&sel, conns, procs, hosts, names)
-                            && item_menu(ui, item_actions(&t, can_link, whois), actions)
+                            && item_menu(ui, item_actions(&t, links, whois), actions)
                         {
                             ui.close();
                         }
@@ -1182,12 +1238,8 @@ impl App {
         }
         let names = self.resolve.then(|| self.resolver.names());
         let (conns, procs, hosts) = (&self.tracker.conns, &self.procs, &self.hosts);
-        let (sort, selected, can_link, whois) = (
-            self.sort,
-            self.selected.as_ref(),
-            self.can_link(),
-            &self.whois,
-        );
+        let (sort, selected, links, whois) =
+            (self.sort, self.selected.as_ref(), self.links(), &self.whois);
         let mut header_clicks: Vec<Col> = Vec::new();
         let (mut builder, shown) = fitted_table(&mut self.fitted, ui, Mode::Hosts, Col::Host);
         let cols = shown.as_slice();
@@ -1241,7 +1293,7 @@ impl App {
                     }
                     resp.context_menu(|ui| {
                         if let Some(t) = target_of(&sel, conns, procs, hosts, names)
-                            && item_menu(ui, item_actions(&t, can_link, whois), actions)
+                            && item_menu(ui, item_actions(&t, links, whois), actions)
                         {
                             ui.close();
                         }
@@ -1270,7 +1322,7 @@ impl App {
             names,
             sig: sig.and_then(Option::as_ref),
             whois: &self.whois,
-            can_link: self.can_link(),
+            links: self.links(),
             target: &target,
         };
         // Narrower in a narrow window, which leaves the table room for its traffic columns.
@@ -1308,7 +1360,7 @@ struct Pane<'a> {
     names: Option<&'a Names>,
     sig: Option<&'a Signature>,
     whois: &'a HashMap<IpAddr, WhoisState>,
-    can_link: bool,
+    links: Links,
     target: &'a Target,
 }
 
@@ -1623,7 +1675,7 @@ fn whois_part(ui: &mut egui::Ui, addr: IpAddr, pane: &Pane, actions: &mut Vec<Ac
 /// Whois has its button next to the address it asks about, where its answer appears.
 fn target_row(ui: &mut egui::Ui, pane: &Pane, actions: &mut Vec<Action>) {
     ui.horizontal_wrapped(|ui| {
-        for a in item_actions(pane.target, pane.can_link, pane.whois)
+        for a in item_actions(pane.target, pane.links, pane.whois)
             .into_iter()
             .flatten()
             .filter(|a| a.id != "connection.whois")
@@ -1632,6 +1684,10 @@ fn target_row(ui: &mut egui::Ui, pane: &Pane, actions: &mut Vec<Action>) {
             let mut button = ui.button(a.label);
             if a.id == "connection.redline" {
                 button = button.on_hover_text("What this process is and what else it is doing");
+            }
+            if a.id == "connection.contain" {
+                button =
+                    button.on_hover_text("Contain shows what it was sent and asks before it acts");
             }
             if button.clicked() {
                 actions.push(action);
@@ -2211,6 +2267,8 @@ impl crate::module::Module for App {
 fn wire_link(link: Link) -> crate::module::Link {
     match link {
         Link::Process(pid) => crate::module::Link::Process(pid),
+        Link::ContainProcess(pid) => crate::module::Link::ContainProcess(pid),
+        Link::ContainAddress(addr) => crate::module::Link::ContainAddress(addr),
     }
 }
 
@@ -2440,7 +2498,7 @@ mod tests {
                 .collect();
             let t =
                 target_of(sel, &app.tracker.conns, &app.procs, &app.hosts, app.names()).unwrap();
-            let row: Vec<Option<(String, bool)>> = item_actions(&t, app.can_link(), &app.whois)
+            let row: Vec<Option<(String, bool)>> = item_actions(&t, app.links(), &app.whois)
                 .into_iter()
                 .map(|e| e.map(|a| (a.id.to_string(), a.action.is_some())))
                 .collect();
@@ -2464,7 +2522,8 @@ mod tests {
                 "connection.copy_host_port",
                 "connection.whois",
                 "connection.redline",
-                "connection.reveal"
+                "connection.reveal",
+                "connection.contain"
             ]
         );
         // Once whois was asked (never run here), its answer is in the inspector.
@@ -2497,6 +2556,105 @@ mod tests {
         app.menu_action(&ctx, "connection.redline");
         assert_eq!(app.take_links(), [Link::Process(10)]);
         assert!(app.take_links().is_empty());
+    }
+
+    #[test]
+    fn contain_is_offered_only_where_the_links_arrive() {
+        let (mut app, _tx, ctx) = fed();
+        app.selected = Some(Sel::Conn(app.tracker.conns[0].key));
+        let has = |app: &App| menu::ids(&app.menus()).contains(&"connection.contain");
+        // On its own there is nothing to launch Contain with.
+        assert!(!has(&app));
+        app.menu_action(&ctx, "connection.contain");
+        assert!(app.take_links().is_empty());
+        // Compiled into Patina: not served, so every link is read.
+        app.embedded = true;
+        assert!(has(&app) && enabled(&app.menus(), "connection.contain"));
+        // Served by a Patina of revision 1, which would drop the links; revision 2 reads them.
+        let served = |app: &App, r: u32| {
+            app.ctx
+                .data_mut(|d| d.insert_temp(egui::Id::unique("patina.module.revision"), r))
+        };
+        served(&app, 1);
+        assert_eq!(crate::module::revision(&app.ctx), Some(1));
+        assert!(!has(&app));
+        served(&app, 2);
+        assert!(has(&app));
+    }
+
+    #[test]
+    fn contain_sends_the_process_and_the_address_at_the_other_end() {
+        use crate::module::{Link as Wire, Module};
+        let (mut app, tx) = app();
+        app.embedded = true;
+        let flows = vec![
+            flow(
+                30,
+                "tcp4 198.51.100.20:50010<->192.0.2.10:443",
+                "Established",
+                0,
+                0,
+            ),
+            flow(30, "tcp4 *:8080<->*:*", "Listen", 0, 0),
+            flow(
+                30,
+                "tcp4 127.0.0.1:50011<->127.0.0.1:8080",
+                "Established",
+                0,
+                0,
+            ),
+            flow(
+                30,
+                "tcp6 2001:db8::20.50012<->2001:db8::30.443",
+                "Established",
+                0,
+                0,
+            ),
+        ];
+        tx.send(Msg::Sample(sample(flows), HashMap::new())).unwrap();
+        let ctx = egui::Context::default();
+        app.logic(&ctx, true);
+        let mut contain = |pick: &dyn Fn(&Conn) -> bool| {
+            let c = app.tracker.conns.iter().find(|c| pick(c));
+            app.selected = Some(Sel::Conn(c.expect("the connection").key));
+            app.menu_action(&ctx, "connection.contain");
+            app.take_links()
+        };
+        let peer: IpAddr = "192.0.2.10".parse().unwrap();
+        assert_eq!(
+            contain(&|c| c.key.remote.addr == Some(peer)),
+            [
+                Link::ContainProcess(30),
+                Link::ContainAddress("192.0.2.10".to_string())
+            ]
+        );
+        // A listening socket has nobody at the other end, and loopback is this Mac.
+        assert_eq!(contain(&|c| c.listening()), [Link::ContainProcess(30)]);
+        assert_eq!(
+            contain(&|c| c.key.local.port == Some(50011)),
+            [Link::ContainProcess(30)]
+        );
+        // A process row has only the process.
+        app.selected = Some(Sel::Proc(30));
+        app.menu_action(&ctx, "connection.contain");
+        assert_eq!(app.take_links(), [Link::ContainProcess(30)]);
+        // As a module both go out as the protocol's links.
+        let v6 = app
+            .tracker
+            .conns
+            .iter()
+            .find(|c| c.key.v6)
+            .map(|c| c.key)
+            .unwrap();
+        app.selected = Some(Sel::Conn(v6));
+        app.menu_action(&ctx, "connection.contain");
+        assert_eq!(
+            Module::take_links(&mut app),
+            [
+                Wire::ContainProcess(30),
+                Wire::ContainAddress("2001:db8::30".to_string())
+            ]
+        );
     }
 
     #[test]
