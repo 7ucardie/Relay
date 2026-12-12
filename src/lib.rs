@@ -7,6 +7,8 @@ compile_error!(
 );
 
 mod addr;
+/// `relay-cli`: the connections on the command line.
+pub mod cli;
 mod dns;
 mod gui;
 mod history;

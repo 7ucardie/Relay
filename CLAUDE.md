@@ -20,7 +20,7 @@ the only lookup is of loopback, which /etc/hosts answers. Keep parsing and class
 functions with a fixture test: `nettop::parse`, `parse_block`, `parse_process`, `parse_flow`,
 `parse_endpoint`, `diff`, `addr::classify`, `resolvable`, `port_name`, `whois::extract`,
 `parse_codesign`, `Tracker::update`, `build_rows`, `build_hosts`, `sentence`, `fit_columns`,
-`item_actions`. Fixtures use documentation addresses (192.0.2.x, 198.51.100.x, 2001:db8::), never real
+`item_actions`, and for `relay-cli` `cli::parse`, `select`, `text`, `json`. Fixtures use documentation addresses (192.0.2.x, 198.51.100.x, 2001:db8::), never real
 ones. tests/module.rs runs the binary as a module: hello, a first frame, an off-screen frame, a jump to
 a pid, Quit, and quitting when stdin closes.
 
@@ -33,6 +33,9 @@ a pid, Quit, and quitting when stdin closes.
 - Nothing about an address leaves the Mac unless the user allows it: reverse DNS only while Resolve
   names is on (it asks the configured DNS server, once per address, never for loopback, wildcard,
   multicast or link-local addresses), `whois` only when the user chooses Who Owns This Address?.
+- `relay-cli` (src/cli.rs) is the view on the command line, and `cli::output` the same for Patina's AI
+  mode. Reverse DNS only with `--names` (the same rules as Resolve names), never `whois`, and
+  `--no-addresses` leaves out every address and host name.
 - Of a process Relay reads the name and the executable path, nothing else: never its arguments or
   environment, which often hold secrets.
 - No screenshot in the repository, and no real address or host name in a fixture: both would show
