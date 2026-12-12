@@ -4,7 +4,12 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+#[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
+
+/// On Linux the same sample comes from /proc (src/procnet.rs).
+#[cfg(target_os = "linux")]
+pub use crate::procnet::measure;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Proto {
@@ -65,7 +70,7 @@ pub struct Flow {
 }
 
 /// One of the two blocks nettop prints.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Block {
     /// nettop's name for each pid, cut to 15 characters.
     pub names: HashMap<i32, String>,
@@ -90,6 +95,7 @@ pub struct Sample {
 /// One nettop run: it prints every flow with its totals, waits `secs` seconds, prints them
 /// again and exits. Run to completion each time because nettop only flushes a pipe when its
 /// buffer fills, which would deliver a long-lived stream many seconds late.
+#[cfg(target_os = "macos")]
 pub fn measure(secs: u64) -> Option<Sample> {
     let out = Command::new("/usr/bin/nettop")
         .args([

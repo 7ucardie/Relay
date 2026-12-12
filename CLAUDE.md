@@ -2,7 +2,12 @@
 
 Every network connection and listening port on your Mac, per process, with host names: Rust (edition
 2024), egui/eframe, the same stack and packaging as [Redline](https://github.com/7ucardie/Redline) and
-[RustDU](https://github.com/7ucardie/RustDU). macOS only.
+[RustDU](https://github.com/7ucardie/RustDU). The window is macOS only; the core and `relay-cli` also build
+on Linux, reading /proc (src/procnet.rs, src/sys_linux.rs). The window's crates are macOS-only
+dependencies, and the modules only the window uses are behind `#[cfg(target_os = "macos")]` in
+src/lib.rs. CI runs the three checks on Linux too; a Linux parser (`procnet::parse_addr`,
+`parse_table`, `tcp_state`, `socket_inode`, `block`) gets a fixture test with documentation
+addresses, and a test reads this machine's own listener.
 
 ## Checks
 

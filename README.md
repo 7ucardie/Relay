@@ -184,6 +184,22 @@ relay-cli safari                  # process, path, address or host name contains
 Without `--names` nothing about an address leaves the Mac. It never runs `whois` and cannot block or close a
 connection.
 
+### On Linux
+
+`relay-cli` also builds and runs on Linux, for a server you look at with
+[Lookout](https://github.com/7ucardie/Lookout) or over ssh. The window stays macOS only. It reads
+`/proc/net/tcp`, `tcp6`, `udp` and `udp6`, and finds whose each socket is from the `socket:[inode]`
+links in `/proc/<pid>/fd`. Two differences:
+
+- No traffic per connection: Linux keeps no per-socket count an unprivileged program can read, so
+  the rates are zero.
+- Without root, a socket of another user's process has no pid (`(another user's)`); run it as root to
+  see every owner. A socket no process holds any more shows as `(no process found)`.
+
+```sh
+cargo install --git https://github.com/7ucardie/Relay --bin relay-cli
+```
+
 ## Build and run
 
 ```sh
@@ -226,6 +242,8 @@ src/module.rs      the Patina module protocol, copied verbatim from Patina
 src/nettop.rs      runs nettop and parses it: processes, flows, their totals and rates
 src/sampler.rs     background thread: one nettop run per interval, and whose each pid is
 src/sys.rs         libproc: name and executable path of a pid
+src/sys_linux.rs   Linux: the same from /proc
+src/procnet.rs     Linux: the sockets from /proc/net and their owners from /proc/<pid>/fd
 src/history.rs     connections over time: closed ones kept for 30 s, recent rates per connection
 src/addr.rs        what an address is (loopback, private, multicast, public) and port names
 src/dns.rs         reverse DNS with getnameinfo on worker threads, and the cache of names

@@ -139,6 +139,15 @@ pub fn identify(pid: i32, short: &str) -> ProcInfo {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn this_process_is_given_its_full_name_and_path() {
+        let me = identify(std::process::id() as i32, "relay-012345678");
+        assert!(me.path.contains("relay") && me.path.ends_with(&me.name));
+        assert!(!me.apple);
+    }
+
+    #[cfg(target_os = "macos")]
     #[test]
     fn a_pid_is_given_its_full_name_and_path() {
         let launchd = identify(1, "launchd");
