@@ -200,6 +200,8 @@ links in `/proc/<pid>/fd`. Two differences:
 cargo install --git https://github.com/7ucardie/Relay --bin relay-cli
 ```
 
+Each release also has `relay-cli` for Linux, x86-64 and arm64: `relay-cli-<version>-linux-amd64.tar.gz` and `-arm64.tar.gz`, listed in `SHA256SUMS`.
+
 ## Build and run
 
 ```sh
