@@ -159,6 +159,31 @@ it to or goes away. Patina runs a build of your own when its settings name it:
 
 **Flows:** [docs/FLOWS.md](docs/FLOWS.md) walks through the common questions step by step, alone and together with the other apps in Patina.
 
+## Command line
+
+`relay-cli` is the same view without the window: for a terminal, a script, or Patina's AI mode. It measures
+over one second, prints a table, or JSON with `--json`, and only reads.
+
+```sh
+relay-cli                         # every connection and listening port, the busiest first
+relay-cli --names                 # with host names from reverse DNS
+relay-cli --listening             # only listening ports
+relay-cli --no-addresses --json   # processes, ports and traffic, without any address
+relay-cli safari                  # process, path, address or host name contains "safari"
+```
+
+| Option | Does |
+| --- | --- |
+| `--names` | Look up host names (reverse DNS), as Resolve names does: asks the configured DNS server, never for loopback, wildcard, multicast or link-local addresses |
+| `--no-addresses` | Leave out every address and host name: process, ports, state and traffic only |
+| `--listening` | Only listening ports |
+| `--sort KEY` | `total` (default), `in`, `out`, `process`, `pid` or `remote` |
+| `-n`, `--top N` | How many rows (default 20, `0` for all) |
+| `--json` | JSON instead of a table; rates in bytes per second |
+
+Without `--names` nothing about an address leaves the Mac. It never runs `whois` and cannot block or close a
+connection.
+
 ## Build and run
 
 ```sh
@@ -195,6 +220,7 @@ SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" sh packaging/macos-
 ```
 src/main.rs        the program: `relay::run` with an optional pid or search, or a Patina module
 src/lib.rs         the library: `App`, `Link`, `run` and `serve_module`, for the Patina suite
+src/cli.rs         `relay-cli` (src/bin/relay-cli.rs): options, the table and JSON
 src/menu.rs        the menus as data, and the macOS menu bar built from them
 src/module.rs      the Patina module protocol, copied verbatim from Patina
 src/nettop.rs      runs nettop and parses it: processes, flows, their totals and rates
