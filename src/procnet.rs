@@ -3,7 +3,9 @@
 //! can read, so the rates are zero; and without root only the user's own processes' sockets get a
 //! pid: another user's show as pid 0.
 
-use crate::nettop::{Block, Endpoint, Flow, Key, Proto, Sample, diff};
+use crate::nettop::{Block, Endpoint, Flow, Key, Proto};
+#[cfg(target_os = "linux")]
+use crate::nettop::{Sample, diff};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 

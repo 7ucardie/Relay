@@ -20,6 +20,8 @@ pub mod menu;
 #[cfg(target_os = "macos")]
 pub mod module;
 mod nettop;
+// The Linux parsers build and are tested on macOS too; only Linux calls them.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod procnet;
 mod sampler;
 #[cfg(target_os = "macos")]
