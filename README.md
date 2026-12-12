@@ -157,6 +157,8 @@ search; Inspect in Redline goes to Patina, which opens Redline on the process. I
 it to or goes away. Patina runs a build of your own when its settings name it:
 `module = /path/to/Relay.app`.
 
+**Flows:** [docs/FLOWS.md](docs/FLOWS.md) walks through the common questions step by step, alone and together with the other apps in Patina.
+
 ## Build and run
 
 ```sh
