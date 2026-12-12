@@ -2474,6 +2474,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "73072a9470554c8e794778acece2312661218aaabb635600957d952cf01c716e"
 
 [[package]]
+name = "patina-relay"
+version = "0.2.0"
+dependencies = [
+ "eframe",
+ "egui",
+ "egui_extras",
+ "egui_system_font_provider",
+ "libc",
+ "muda",
+ "postcard",
+ "rfd",
+ "serde",
+]
+
+[[package]]
 name = "peniko"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2812,21 +2827,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
 dependencies = [
  "bitflags 2.13.2",
-]
-
-[[package]]
-name = "relay"
-version = "0.2.0"
-dependencies = [
- "eframe",
- "egui",
- "egui_extras",
- "egui_system_font_provider",
- "libc",
- "muda",
- "postcard",
- "rfd",
- "serde",
 ]
 
 [[package]]

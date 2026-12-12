@@ -257,3 +257,13 @@ tests/module.rs    `relay --patina-module` as Patina runs it
 assets/            icon
 packaging/         macOS .app script
 ```
+
+## From crates.io
+
+Published as `patina-relay` when a release is made:
+
+```sh
+cargo install patina-relay
+```
+
+It installs `relay` and `relay-cli`; the library is still called `relay` in Rust code.
