@@ -5,6 +5,8 @@ edition = "2024"
 rust-version = "1.95"
 description = "See every network connection and listening port on your Mac, per process, with host names"
 license = "MIT"
+keywords = ["macos", "network-monitor", "netstat", "open-ports", "egui"]
+categories = ["os::macos-apis", "gui", "network-programming"]
 repository = "https://github.com/7ucardie/Relay"
 
 [dependencies]
