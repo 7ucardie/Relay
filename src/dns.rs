@@ -21,7 +21,10 @@ pub fn lookup(addr: IpAddr) -> Option<String> {
         match addr {
             IpAddr::V4(a) => {
                 let mut sa: libc::sockaddr_in = std::mem::zeroed();
-                sa.sin_len = size_of::<libc::sockaddr_in>() as u8;
+                #[cfg(target_os = "macos")]
+                {
+                    sa.sin_len = size_of::<libc::sockaddr_in>() as u8;
+                }
                 sa.sin_family = libc::AF_INET as libc::sa_family_t;
                 sa.sin_addr.s_addr = u32::from_ne_bytes(a.octets());
                 libc::getnameinfo(
@@ -36,7 +39,10 @@ pub fn lookup(addr: IpAddr) -> Option<String> {
             }
             IpAddr::V6(a) => {
                 let mut sa: libc::sockaddr_in6 = std::mem::zeroed();
-                sa.sin6_len = size_of::<libc::sockaddr_in6>() as u8;
+                #[cfg(target_os = "macos")]
+                {
+                    sa.sin6_len = size_of::<libc::sockaddr_in6>() as u8;
+                }
                 sa.sin6_family = libc::AF_INET6 as libc::sa_family_t;
                 sa.sin6_addr.s6_addr = a.octets();
                 libc::getnameinfo(
@@ -171,13 +177,15 @@ mod tests {
         assert_eq!(clean(" . ", addr), None);
     }
 
-    /// Loopback is answered from /etc/hosts on any Mac: nothing leaves the machine.
+    /// Loopback is answered from /etc/hosts on any Mac: nothing leaves the machine. Linux
+    /// distributions name ::1 differently (ip6-localhost), or not at all.
     #[test]
     fn the_system_resolver_names_loopback() {
         assert_eq!(
             lookup("127.0.0.1".parse().unwrap()).as_deref(),
             Some("localhost")
         );
+        #[cfg(target_os = "macos")]
         assert_eq!(lookup("::1".parse().unwrap()).as_deref(), Some("localhost"));
     }
 
