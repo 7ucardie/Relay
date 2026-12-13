@@ -20,6 +20,9 @@ pub mod menu;
 #[cfg(target_os = "macos")]
 pub mod module;
 mod nettop;
+/// The rest of the Patina suite, as the window on its own shows it; the same file in every app.
+#[cfg(target_os = "macos")]
+pub mod suite;
 // The Linux parsers build and are tested on macOS too; only Linux calls them.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod procnet;
