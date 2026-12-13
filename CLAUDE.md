@@ -60,4 +60,6 @@ a pid, Quit, and quitting when stdin closes.
   `Link::Process`, `ContainProcess` and `ContainAddress` as theirs. Contain… is in `item_actions` only
   where those links arrive: embedded and `module::revision(ctx).is_none_or(|r| r >= 2)`. It is a link,
   never an action: Contain acts only after asking in its own dialog.
+- src/suite.rs is the Patina suite as an app on its own shows it, the same file in every app: change
+  it in all of them at once. Its window and entry are only in the standalone window, never embedded.
 - Comment only the why. Update README.md when a column, view, filter, action or script changes.
