@@ -97,7 +97,8 @@ pub struct Sample {
 /// buffer fills, which would deliver a long-lived stream many seconds late.
 #[cfg(target_os = "macos")]
 pub fn measure(secs: u64) -> Option<Sample> {
-    let out = Command::new("/usr/bin/nettop")
+    let mut nettop = Command::new("/usr/bin/nettop");
+    nettop
         .args([
             "-x",
             "-n",
@@ -107,16 +108,30 @@ pub fn measure(secs: u64) -> Option<Sample> {
             "interface,state,bytes_in,bytes_out",
             "-s",
         ])
-        .arg(secs.to_string())
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+        .arg(secs.to_string());
+    let out = with_open_stdin(&mut nettop)?;
     if !out.status.success() {
         return None;
     }
     let (first, second) = parse(&String::from_utf8_lossy(&out.stdout))?;
     Some(diff(&first, second, secs))
+}
+
+/// Runs `command` to the end with its output captured and a stdin that stays open until it exits.
+/// nettop reads stdin while it logs: from /dev/null or a closed pipe it reads end-of-file in a
+/// tight loop and burns more than a whole core for as long as it runs.
+#[cfg(target_os = "macos")]
+fn with_open_stdin(command: &mut Command) -> Option<std::process::Output> {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let stdin = child.stdin.take();
+    let out = child.wait_with_output().ok();
+    drop(stdin);
+    out
 }
 
 /// The two blocks of `nettop -x -n -L 2`. Each starts with a ",interface,state,…" header;
@@ -298,6 +313,17 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_program_sees_its_stdin_open_until_it_exits() {
+        // cat waits on an open stdin and ends at once on a closed one. sh gives a background job
+        // /dev/null for stdin, so cat gets the real one through fd 3.
+        let script = "exec 3<&0; cat <&3 >/dev/null & sleep 0.3; \
+                      kill -0 $! 2>/dev/null && echo open; kill $! 2>/dev/null";
+        let out = with_open_stdin(Command::new("/bin/sh").args(["-c", script])).unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "open");
+    }
 
     fn end(text: &str, v6: bool) -> Endpoint {
         parse_endpoint(text, v6).unwrap()
