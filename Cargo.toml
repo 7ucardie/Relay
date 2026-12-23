@@ -1,6 +1,6 @@
 [package]
 name = "patina-relay"
-version = "0.4.4"
+version = "0.4.5"
 edition = "2024"
 rust-version = "1.95"
 description = "See every network connection and listening port on your Mac, per process, with host names"
