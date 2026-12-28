@@ -31,6 +31,8 @@ selected connection is. The idea of Sysinternals TCPView, for macOS. Rust and eg
 
 ## Install
 
+On a Mac, the app needs macOS 26 or newer.
+
 Download `relay-<version>-darwin-arm64.tar.gz` (Apple silicon) or `-darwin-amd64.tar.gz` (Intel) from
 the [latest release](https://github.com/7ucardie/Relay/releases/latest), unpack it and move `Relay.app`
 to Applications. `SHA256SUMS` in the release lists the checksum of each file. The app is signed with a Developer ID and notarized by Apple, so macOS opens it
