@@ -100,7 +100,7 @@ state or interface. Every word must match. Search results are a flat list.
 
 | Row | Shows |
 | --- | --- |
-| A connection | What it is in a sentence: "Google Chrome has an established TCP connection to example.com (198.51.100.7) on port 443 (https) over en0." Rates with their history, totals, how long it has been seen. The remote end: host name, address, port, and what kind of address it is. The local end and interface. The process: what it is, its path, and who signed it: Apple, the App Store, a named developer, ad hoc or nobody |
+| A connection | What it is in a sentence: "Google Chrome has an established TCP connection to example.com (198.51.100.7) on port 443 (https) over en0.", or for one that came in, "from 198.51.100.7 to port 22 (ssh) of this Mac". Rates with their history, totals, how long it has been seen. The remote end: host name, address, port, and what kind of address it is. The local end and interface. The process: what it is, its path, and who signed it: Apple, the App Store, a named developer, ad hoc or nobody |
 | A process | How many connections it has to how many addresses and what it listens on, each a link to that connection; rates and totals; the process as above |
 | A remote host | Its addresses, its connections per process, rates and totals |
 
