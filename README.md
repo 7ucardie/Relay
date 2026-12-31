@@ -49,7 +49,7 @@ or 5 seconds. No root needed. Pause freezes the table so you can read it.
 | Column | Meaning |
 | --- | --- |
 | Process | Name and pid, with the full name and the executable's path on hover |
-| Protocol | TCP, UDP or QUIC, and 4 or 6 for the IP version |
+| Protocol | TCP, UDP or QUIC, and 4 or 6 for the IP version. QUIC only when macOS reports it as such: an app that brings its own QUIC, such as Chrome, shows as UDP |
 | Local | Address and port on this Mac |
 | Remote | Host name, or the address until the name is known (and on hover), then the port and what that port is usually for: `:443 https` |
 | State | TCP: Established, CloseWait and so on, as nettop names it. UDP has no state: Open has one other end. Closed once it is gone |
