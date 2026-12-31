@@ -176,7 +176,7 @@ fn known(name: &str) -> Option<&'static str> {
         "com.apple.WebKit.GPU" => {
             "Graphics and media for Safari or another app that shows web content."
         }
-        "sshd" => "The SSH server: someone is, or can be, logged in remotely.",
+        "sshd" | "sshd-session" => "The SSH server: someone is, or can be, logged in remotely.",
         "ssh-agent" => "Holds your SSH keys in memory for ssh.",
         "nettop" => "Apple's network sampler. Relay runs it to list every connection.",
         _ => return None,

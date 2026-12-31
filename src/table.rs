@@ -560,11 +560,18 @@ pub fn sentence(c: &Conn, name: &str, host: Option<&str>) -> String {
             Some(host) => format!("{host} ({addr})"),
             None => addr.to_string(),
         };
-        let port = c
-            .key
-            .remote
-            .port
-            .map_or(String::new(), |p| format!(" on port {}", port_text(p)));
+        // Somebody else's connection to a service here: a named port on this side only.
+        let named = |p: Option<u16>| p.filter(|&p| addr::port_name(p).is_some());
+        let incoming = named(c.key.local.port)
+            .filter(|_| c.key.proto == Proto::Tcp && named(c.key.remote.port).is_none());
+        let port = match incoming {
+            Some(p) => format!(" to port {} of this Mac", port_text(p)),
+            None => c
+                .key
+                .remote
+                .port
+                .map_or(String::new(), |p| format!(" on port {}", port_text(p))),
+        };
         let what = match (c.key.proto, c.state.as_str()) {
             (Proto::Udp, _) if closed => "exchanged UDP datagrams with".to_string(),
             (Proto::Udp, _) => "exchanges UDP datagrams with".to_string(),
@@ -575,6 +582,10 @@ pub fn sentence(c: &Conn, name: &str, host: Option<&str>) -> String {
             (Proto::Tcp, state) => {
                 format!("{} a TCP connection in state {state} to", has(closed))
             }
+        };
+        let what = match incoming {
+            Some(_) => what.replace(" to", " from"),
+            None => what,
         };
         format!("{name} {what} {target}{port}{over}")
     } else {
@@ -1019,6 +1030,13 @@ mod tests {
         assert_eq!(
             sentence(&closed, "Google Chrome", None),
             "Google Chrome had a TCP connection to 198.51.100.7 on port 443 (https) over en0. It is closed."
+        );
+        let mut ssh = conns[0].clone();
+        ssh.key.local.port = Some(22);
+        ssh.key.remote.port = Some(52814);
+        assert_eq!(
+            sentence(&ssh, "sshd-session", None),
+            "sshd-session has an established TCP connection from 198.51.100.7 to port 22 (ssh) of this Mac over en0."
         );
         let mut closing = conns[3].clone();
         closing.state = "CloseWait".to_string();
