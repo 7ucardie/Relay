@@ -245,7 +245,8 @@ pub struct App {
     selected: Option<Sel>,
     scroll_to: Option<usize>,
     interval: u64,
-    paused: bool,
+    /// Since when the user has the table frozen: ages stop there too.
+    paused: Option<Instant>,
     /// Down plus up over everything, for the sparkline in the toolbar.
     net_history: VecDeque<f32>,
     /// Signature per executable path; None while codesign runs.
@@ -382,7 +383,7 @@ impl App {
             item("view.reset_filters", "Reset Filters").enabled(f != Filters::default()),
             MenuItem::Separator,
             item("view.resolve", "Resolve Names").checked(self.resolve),
-            item("view.paused", "Pause").checked(self.paused),
+            item("view.paused", "Pause").checked(self.paused.is_some()),
             MenuItem::Submenu(Menu {
                 title: "Update Every".to_string(),
                 items: INTERVALS
@@ -435,7 +436,7 @@ impl App {
             "view.show_all" => self.filters = Filters::ALL,
             "view.reset_filters" => self.filters = Filters::default(),
             "view.resolve" => self.set_resolve(!self.resolve),
-            "view.paused" => self.set_paused(!self.paused),
+            "view.paused" => self.set_paused(self.paused.is_none()),
             "view.find" => self.focus_search = true,
             "view.everything" => self.show_pid(None),
             other if other.starts_with("connection.") => {
@@ -535,7 +536,7 @@ impl App {
             selected: None,
             scroll_to: None,
             interval: 2,
-            paused: false,
+            paused: None,
             net_history: VecDeque::new(),
             sigs: HashMap::new(),
             sig_tx,
@@ -551,7 +552,7 @@ impl App {
 
     /// Tell the sampler whether anyone is looking.
     fn measure(&mut self) {
-        let stop = self.paused || !self.active;
+        let stop = self.paused.is_some() || !self.active;
         self.ctl.pause(stop);
         if stop {
             self.tracker.interrupted();
@@ -559,8 +560,13 @@ impl App {
     }
 
     fn set_paused(&mut self, paused: bool) {
-        self.paused = paused;
+        self.paused = paused.then(Instant::now);
         self.measure();
+    }
+
+    /// The time the ages in the window are counted to.
+    fn now(&self) -> Instant {
+        self.paused.unwrap_or_else(Instant::now)
     }
 
     fn set_resolve(&mut self, resolve: bool) {
@@ -603,7 +609,7 @@ impl App {
     fn poll(&mut self) {
         while let Ok(msg) = self.rx.try_recv() {
             // A sample that was on its way when the pause began: the list stays as it is.
-            if self.paused || !self.active {
+            if self.paused.is_some() || !self.active {
                 continue;
             }
             match msg {
@@ -988,7 +994,7 @@ impl App {
                 if before != self.interval {
                     self.ctl.interval(self.interval);
                 }
-                let mut paused = self.paused;
+                let mut paused = self.paused.is_some();
                 if ui
                     .toggle_value(&mut paused, "Pause")
                     .on_hover_text("Freeze the table to read it; nothing is measured meanwhile")
@@ -1083,7 +1089,7 @@ impl App {
                 if self.failed {
                     ui.colored_label(RED, "· nettop gave no answer; trying again");
                 }
-                if self.paused {
+                if self.paused.is_some() {
                     ui.colored_label(ORANGE, "· paused");
                 }
                 if let Some((text, _)) = &self.notice {
@@ -1135,7 +1141,7 @@ impl App {
             self.links(),
             &self.whois,
         );
-        let now = Instant::now();
+        let now = self.now();
         let mut header_clicks: Vec<Col> = Vec::new();
         // The widest column takes what is left: the remote end, or the local one when
         // there is no remote.
@@ -1339,6 +1345,7 @@ impl App {
             whois: &self.whois,
             links: self.links(),
             target: &target,
+            now: self.now(),
         };
         // Narrower in a narrow window, which leaves the table room for its traffic columns.
         let size = (ui.available_width() * 0.3).clamp(300.0, 420.0);
@@ -1377,6 +1384,7 @@ struct Pane<'a> {
     whois: &'a HashMap<IpAddr, WhoisState>,
     links: Links,
     target: &'a Target,
+    now: Instant,
 }
 
 fn conn_pane(ui: &mut egui::Ui, c: &Conn, pane: &Pane, actions: &mut Vec<Action>) {
@@ -1426,7 +1434,7 @@ fn conn_pane(ui: &mut egui::Ui, c: &Conn, pane: &Pane, actions: &mut Vec<Action>
             line("Out", rate(c.rate_out as f64));
             line("Total in", size(c.total_in));
             line("Total out", size(c.total_out));
-            let age = Instant::now().saturating_duration_since(c.first_seen);
+            let age = pane.now.saturating_duration_since(c.first_seen);
             line(
                 "Seen for",
                 if c.older {
@@ -2772,12 +2780,16 @@ mod tests {
 
         app.menu_action(&ctx, "view.paused");
         assert!(ctl.paused() && ticked(&app.menus(), "view.paused"));
+        // The ages stand still as well.
+        let frozen = app.now();
+        std::thread::sleep(Duration::from_millis(5));
+        assert_eq!(app.now(), frozen);
         app.logic(&ctx, false);
         app.logic(&ctx, true);
         // Still paused by the user.
         assert!(ctl.paused());
         app.menu_action(&ctx, "view.paused");
-        assert!(!ctl.paused());
+        assert!(!ctl.paused() && app.now() > frozen);
     }
 
     #[test]
